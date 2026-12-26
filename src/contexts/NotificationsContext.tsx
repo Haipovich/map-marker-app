@@ -14,6 +14,7 @@ import { useDatabase } from '@/contexts/DatabaseContext';
 import { useLocation } from '@/contexts/LocationContext';
 import {
   configureNotificationHandler,
+  dismissNotification,
   ensureNotificationChannel,
   readNotificationPermission,
   requestNotificationPermission,
@@ -28,6 +29,12 @@ export const RADIUS_OPTIONS = [50, 100, 250, 500, 1000];
 const DEFAULT_RADIUS = 100;
 const KEY_ENABLED = 'notifications_enabled';
 const KEY_RADIUS = 'notification_radius';
+
+interface ActiveNotification {
+  markerId: number;
+  notificationId: string;
+  timestamp: number;
+}
 
 interface NotificationsContextType {
   enabled: boolean;
@@ -52,6 +59,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   });
 
   const trackerRef = useRef<ProximityTracker>(createTracker());
+  const activeNotificationsRef = useRef<Map<number, ActiveNotification>>(new Map());
 
   useEffect(() => {
     configureNotificationHandler();
@@ -94,6 +102,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!active) {
       trackerRef.current = createTracker();
+      for (const item of activeNotificationsRef.current.values()) {
+        dismissNotification(item.notificationId).catch((e) =>
+          console.warn('Dismiss notification error', e),
+        );
+      }
+      activeNotificationsRef.current.clear();
       return;
     }
     if (!position) return;
@@ -103,11 +117,34 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     getMarkers()
       .then((markers) => {
         if (cancelled) return;
-        const hits = evaluateProximity(trackerRef.current, markers, position, radius);
-        hits.forEach(({ marker, distance }) => {
-          sendNearbyNotification(marker, distance).catch((e) =>
-            console.warn('Send notification error', e),
+        const { entered, exited } = evaluateProximity(trackerRef.current, markers, position, radius);
+
+        exited.forEach((markerId) => {
+          const activeItem = activeNotificationsRef.current.get(markerId);
+          if (!activeItem) return;
+          activeNotificationsRef.current.delete(markerId);
+          dismissNotification(activeItem.notificationId).catch((e) =>
+            console.warn('Dismiss notification error', e),
           );
+        });
+
+        entered.forEach(({ marker, distance }) => {
+          if (activeNotificationsRef.current.has(marker.id)) return;
+          sendNearbyNotification(marker, distance)
+            .then((notificationId) => {
+              if (!trackerRef.current.inside.has(marker.id)) {
+                dismissNotification(notificationId).catch((e) =>
+                  console.warn('Dismiss notification error', e),
+                );
+                return;
+              }
+              activeNotificationsRef.current.set(marker.id, {
+                markerId: marker.id,
+                notificationId,
+                timestamp: Date.now(),
+              });
+            })
+            .catch((e) => console.warn('Send notification error', e));
         });
       })
       .catch((e) => console.warn('Proximity check error', e));

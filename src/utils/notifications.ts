@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { Marker } from '@/types';
@@ -33,7 +34,7 @@ export async function ensureNotificationChannel(): Promise<void> {
   try {
     await Notifications.setNotificationChannelAsync(NEARBY_CHANNEL_ID, {
       name: 'Маркеры рядом',
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       sound: 'default',
       enableVibrate: true,
       vibrationPattern: [0, 250, 250, 250],
@@ -63,8 +64,8 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   return readNotificationPermission();
 }
 
-export async function sendNearbyNotification(marker: Marker, distance: number): Promise<void> {
-  await Notifications.scheduleNotificationAsync({
+export async function sendNearbyNotification(marker: Marker, distance: number): Promise<string> {
+  return Notifications.scheduleNotificationAsync({
     content: {
       title: 'Вы рядом с маркером',
       body: `${markerTitle(marker.id)} — до него ${formatDistance(distance)}`,
@@ -72,6 +73,10 @@ export async function sendNearbyNotification(marker: Marker, distance: number): 
     },
     trigger: Platform.OS === 'android' ? { channelId: NEARBY_CHANNEL_ID } : null,
   });
+}
+
+export async function dismissNotification(notificationId: string): Promise<void> {
+  await Notifications.dismissNotificationAsync(notificationId);
 }
 
 export async function sendTestNotification(): Promise<void> {

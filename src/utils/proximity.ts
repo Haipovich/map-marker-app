@@ -14,6 +14,11 @@ export interface ProximityHit {
   distance: number;
 }
 
+export interface ProximityResult {
+  entered: ProximityHit[];
+  exited: number[];
+}
+
 export function createTracker(): ProximityTracker {
   return { known: null, inside: new Set() };
 }
@@ -23,14 +28,18 @@ export function evaluateProximity(
   markers: Marker[],
   position: Coordinates,
   radius: number,
-): ProximityHit[] {
-  const hits: ProximityHit[] = [];
+): ProximityResult {
+  const entered: ProximityHit[] = [];
+  const exited: number[] = [];
   const firstRun = tracker.known === null;
   const known = tracker.known ?? new Set<number>();
   const currentIds = new Set(markers.map((m) => m.id));
 
   for (const id of [...tracker.inside]) {
-    if (!currentIds.has(id)) tracker.inside.delete(id);
+    if (!currentIds.has(id)) {
+      tracker.inside.delete(id);
+      exited.push(id);
+    }
   }
 
   for (const marker of markers) {
@@ -40,15 +49,16 @@ export function evaluateProximity(
     if (distance <= radius) {
       if (!tracker.inside.has(marker.id)) {
         tracker.inside.add(marker.id);
-        if (firstRun || !isNew) hits.push({ marker, distance });
+        if (firstRun || !isNew) entered.push({ marker, distance });
       }
-    } else if (distance > radius * EXIT_FACTOR) {
+    } else if (distance > radius * EXIT_FACTOR && tracker.inside.has(marker.id)) {
       tracker.inside.delete(marker.id);
+      exited.push(marker.id);
     }
 
     known.add(marker.id);
   }
 
   tracker.known = known;
-  return hits;
+  return { entered, exited };
 }
